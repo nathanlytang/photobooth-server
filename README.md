@@ -1,1 +1,1 @@
-# photobooth-web
+# photobooth-server
