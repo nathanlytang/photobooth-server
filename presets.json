@@ -1,0 +1,30 @@
+{
+  "instagram": {
+    "longEdge": 1080,
+    "quality": 85
+  },
+  "facebook": {
+    "longEdge": 2048,
+    "quality": 85
+  },
+  "socialMedia": {
+    "longEdge": 1200,
+    "quality": 82
+  },
+  "web": {
+    "longEdge": 1920,
+    "quality": 80
+  },
+  "fullSize": {
+    "longEdge": null,
+    "quality": 92
+  },
+  "print4x6": {
+    "longEdge": 1800,
+    "quality": 92
+  },
+  "print8x10": {
+    "longEdge": 3000,
+    "quality": 92
+  }
+}
