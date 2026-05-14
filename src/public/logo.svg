@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 96" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+  <title>Gallery</title>
+  <!-- icon -->
+  <g transform="translate(8 16)">
+    <ellipse cx="32" cy="32" rx="22" ry="26"/>
+    <ellipse cx="32" cy="32" rx="18" ry="22"/>
+    <path d="M28 3.5 Q32 1.5 36 3.5"/>
+    <path d="M27 60 Q32 63 37 60"/>
+    <path d="M32 19 V44"/>
+    <path d="M32 25 Q28 24 26.2 21"/>
+    <path d="M32 25 Q36 24 37.8 21"/>
+    <path d="M32 32 Q27.5 31 25.5 27.5"/>
+    <path d="M32 32 Q36.5 31 38.5 27.5"/>
+    <path d="M32 39 Q28 38 26.2 35"/>
+    <path d="M32 39 Q36 38 37.8 35"/>
+    <circle cx="32" cy="46" r="1.8" fill="currentColor" stroke="none"/>
+  </g>
+  <!-- wordmark -->
+  <text x="92" y="58" font-family="'Playfair Display', 'Cormorant Garamond', Georgia, serif" font-style="italic" font-weight="500" font-size="38" fill="currentColor" stroke="none" letter-spacing="2">Gallery</text>
+  <!-- divider flourish -->
+  <path d="M96 72 H300" stroke-width="0.6"/>
+  <path d="M192 72 q6 -6 12 0 q-6 6 -12 0 z" fill="currentColor" stroke="none"/>
+</svg>
