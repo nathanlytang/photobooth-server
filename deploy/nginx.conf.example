@@ -1,0 +1,94 @@
+# Example nginx site config for photobooth-server.
+#
+# Place at: /etc/nginx/sites-available/photobooth-server
+# Symlink:  ln -s /etc/nginx/sites-available/photobooth-server /etc/nginx/sites-enabled/
+# Test:     nginx -t && systemctl reload nginx
+# TLS:      certbot --nginx -d gallery.example.com   (replaces the self-signed snippet below)
+#
+# Replace gallery.example.com everywhere.
+
+# --- Rate limit zones (must live in http{} context; put in /etc/nginx/conf.d/photobooth-limits.conf) ---
+# limit_req_zone $binary_remote_addr zone=gallery_api:10m rate=10r/s;
+# limit_req_zone $binary_remote_addr zone=gallery_upload:10m rate=2r/s;
+# limit_conn_zone $binary_remote_addr zone=gallery_conn:10m;
+
+# --- HTTP -> HTTPS redirect ---
+server {
+    listen 80;
+    listen [::]:80;
+    server_name gallery.example.com;
+
+    # Allow ACME http-01 challenge before redirecting.
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+# --- Main HTTPS server ---
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name gallery.example.com;
+
+    # certbot --nginx will fill these in. Leave commented until you've run it.
+    # ssl_certificate     /etc/letsencrypt/live/gallery.example.com/fullchain.pem;
+    # ssl_certificate_key /etc/letsencrypt/live/gallery.example.com/privkey.pem;
+    # include /etc/letsencrypt/options-ssl-nginx.conf;
+    # ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    # Security headers (helmet sets some, nginx is belt-and-suspenders)
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header X-Frame-Options "DENY" always;
+
+    # Body size cap: matches multer's 50MB photo limit + headroom.
+    client_max_body_size 60m;
+    client_body_timeout 60s;
+
+    # Connection cap to mitigate zip-download abuse.
+    limit_conn gallery_conn 10;
+
+    # --- Static SPA: served directly by nginx, bypassing Node ---
+    root /opt/photobooth-server/dist/client;
+    index index.html;
+
+    # Long-cache hashed Vite assets.
+    location /assets/ {
+        try_files $uri =404;
+        access_log off;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # --- API: proxied to Node on loopback ---
+    location /api/ {
+        limit_req zone=gallery_api burst=20 nodelay;
+
+        proxy_pass http://127.0.0.1:4000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Allow long-running zip downloads.
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_buffering off;
+    }
+
+    # Stricter rate limit on the authenticated upload + share-creation endpoints.
+    # Legitimate traffic comes from one photobooth at a time, so this is plenty.
+    location = /api/shares           { limit_req zone=gallery_upload burst=5 nodelay; proxy_pass http://127.0.0.1:4000; include /etc/nginx/proxy_params; }
+    location ~ ^/api/shares/[^/]+/photos$    { limit_req zone=gallery_upload burst=10 nodelay; proxy_pass http://127.0.0.1:4000; include /etc/nginx/proxy_params; }
+    location ~ ^/api/shares/[^/]+/metadata$  { limit_req zone=gallery_upload burst=5  nodelay; proxy_pass http://127.0.0.1:4000; include /etc/nginx/proxy_params; }
+
+    # --- SPA fallback for client-side routing ---
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # Hide common probes.
+    location ~ /\.(git|env|ht) { deny all; return 404; }
+}

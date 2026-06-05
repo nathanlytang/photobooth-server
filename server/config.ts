@@ -41,6 +41,12 @@ export function loadConfig(): Config {
   try {
     const raw = fs.readFileSync(CONFIG_PATH, 'utf-8');
     config = JSON.parse(raw) as Config;
+    // Allow env override for the auth token so it doesn't need to live on disk.
+    const envToken = process.env.PHOTOBOOTH_AUTH_TOKEN;
+    if (envToken && envToken.length > 0) {
+      config.authToken = envToken;
+      console.log('[config] Using authToken from PHOTOBOOTH_AUTH_TOKEN env var');
+    }
     validate(config);
     loadPresets();
     console.log('[config] Loaded config.json');
@@ -51,6 +57,8 @@ export function loadConfig(): Config {
   }
 }
 
+const MIN_TOKEN_LENGTH = 32;
+
 function validate(cfg: Config): void {
   const required: (keyof Config)[] = ['port', 'baseUrl', 'uploadsDir', 'authToken'];
   for (const key of required) {
@@ -59,6 +67,12 @@ function validate(cfg: Config): void {
     }
   }
   if (typeof cfg.port !== 'number') throw new Error('"port" must be a number');
+  if (cfg.authToken.length < MIN_TOKEN_LENGTH) {
+    throw new Error(
+      `authToken must be at least ${MIN_TOKEN_LENGTH} characters. ` +
+      `Generate one with: openssl rand -hex 32`
+    );
+  }
   if (cfg.shareExpiryDays === undefined) cfg.shareExpiryDays = 0;
   if (cfg.thumbnailMaxDimension === undefined) cfg.thumbnailMaxDimension = 800;
 

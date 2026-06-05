@@ -1,0 +1,68 @@
+# systemd unit for photobooth-server
+#
+# Install:
+#   sudo cp deploy/photobooth-server.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now photobooth-server
+#
+# Logs:
+#   journalctl -u photobooth-server -f
+#
+# Adjust paths / user / group / EnvironmentFile to match your container.
+
+[Unit]
+Description=Photobooth gallery sharing server
+Documentation=https://github.com/nathanlytang/photobooth-server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=photobooth
+Group=photobooth
+WorkingDirectory=/opt/photobooth-server
+
+# Where to find `node`. Adjust if you use nvm/fnm or a different distro path.
+# `which node` on the target box is the source of truth.
+ExecStart=/usr/bin/node dist/server/index.js
+
+# Auth token via environment so it never sits in config.json on disk.
+# Create /etc/photobooth-server/env with mode 600 owned by root:photobooth, e.g.:
+#   PHOTOBOOTH_AUTH_TOKEN=<openssl rand -hex 32 output>
+#   NODE_ENV=production
+EnvironmentFile=/etc/photobooth-server/env
+Environment=NODE_ENV=production
+
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+# --- Sandboxing ---
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=no  # sharp/libvips needs JIT-ish mmaps; leave permissive
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+# Only the uploads directory needs to be writable.
+# Adjust to match your config.json `uploadsDir`.
+ReadWritePaths=/var/lib/photobooth-server/uploads
+
+# Resource limits
+LimitNOFILE=8192
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target

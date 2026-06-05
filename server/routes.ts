@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import archiver from 'archiver';
 import fs from 'fs';
@@ -15,7 +15,34 @@ import {
   getOriginalsDirPath,
 } from './shares.js';
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024, files: 1 },
+});
+
+// Share IDs are nanoid-generated alphanumerics. The photobooth may also pass
+// session-style IDs, so accept underscore/dash up to a generous bound.
+const SHARE_ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
+// Image filenames written to disk. No path separators, no leading dot, no NUL.
+const FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+function validateShareId(req: Request, res: Response, next: NextFunction): void {
+  const id = req.params.id;
+  if (typeof id !== 'string' || !SHARE_ID_RE.test(id)) {
+    res.status(400).json({ error: 'Invalid share id' });
+    return;
+  }
+  next();
+}
+
+function validateFilename(req: Request, res: Response, next: NextFunction): void {
+  const filename = req.params.filename;
+  if (typeof filename !== 'string' || !FILENAME_RE.test(filename) || filename.includes('\0')) {
+    res.status(400).json({ error: 'Invalid filename' });
+    return;
+  }
+  next();
+}
 
 const router = Router();
 
@@ -33,7 +60,7 @@ router.post('/api/shares', requireAuth, (req: Request, res: Response) => {
 });
 
 // Upload a photo to a share
-router.post('/api/shares/:id/photos', requireAuth, upload.single('photo'), async (req: Request, res: Response) => {
+router.post('/api/shares/:id/photos', requireAuth, validateShareId, upload.single('photo'), async (req: Request, res: Response) => {
   const id = req.params.id as string;
 
   if (!shareExists(id)) {
@@ -46,8 +73,14 @@ router.post('/api/shares/:id/photos', requireAuth, upload.single('photo'), async
     return;
   }
 
+  const safeName = path.basename(req.file.originalname || '');
+  if (!FILENAME_RE.test(safeName) || safeName.includes('\0')) {
+    res.status(400).json({ error: 'Invalid filename' });
+    return;
+  }
+
   try {
-    const filename = await addPhoto(id, req.file.buffer, req.file.originalname);
+    const filename = await addPhoto(id, req.file.buffer, safeName);
     res.status(201).json({ filename });
   } catch (err: any) {
     console.error('[api] Error uploading photo:', err.message);
@@ -56,7 +89,7 @@ router.post('/api/shares/:id/photos', requireAuth, upload.single('photo'), async
 });
 
 // Upload/update metadata
-router.put('/api/shares/:id/metadata', requireAuth, (req: Request, res: Response) => {
+router.put('/api/shares/:id/metadata', requireAuth, validateShareId, (req: Request, res: Response) => {
   const id = req.params.id as string;
 
   if (!shareExists(id)) {
@@ -76,7 +109,7 @@ router.put('/api/shares/:id/metadata', requireAuth, (req: Request, res: Response
 // --- Public routes (guest browser) ---
 
 // Get share metadata
-router.get('/api/shares/:id', (req: Request, res: Response) => {
+router.get('/api/shares/:id', validateShareId, (req: Request, res: Response) => {
   const id = req.params.id as string;
   const meta = getShareMetadata(id);
 
@@ -91,7 +124,7 @@ router.get('/api/shares/:id', (req: Request, res: Response) => {
 });
 
 // Serve original photo
-router.get('/api/shares/:id/photos/:filename', (req: Request, res: Response) => {
+router.get('/api/shares/:id/photos/:filename', validateShareId, validateFilename, (req: Request, res: Response) => {
   const id = req.params.id as string;
   const filename = req.params.filename as string;
   const filePath = getOriginalPath(id, filename);
@@ -105,7 +138,7 @@ router.get('/api/shares/:id/photos/:filename', (req: Request, res: Response) => 
 });
 
 // Serve thumbnail
-router.get('/api/shares/:id/photos/:filename/thumb', (req: Request, res: Response) => {
+router.get('/api/shares/:id/photos/:filename/thumb', validateShareId, validateFilename, (req: Request, res: Response) => {
   const id = req.params.id as string;
   const filename = req.params.filename as string;
   const filePath = getThumbnailPath(id, filename);
@@ -119,7 +152,7 @@ router.get('/api/shares/:id/photos/:filename/thumb', (req: Request, res: Respons
 });
 
 // Download all photos as zip
-router.get('/api/shares/:id/download', (req: Request, res: Response) => {
+router.get('/api/shares/:id/download', validateShareId, (req: Request, res: Response) => {
   const id = req.params.id as string;
   const meta = getShareMetadata(id);
 
