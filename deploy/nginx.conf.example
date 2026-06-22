@@ -5,12 +5,23 @@
 # Test:     nginx -t && systemctl reload nginx
 # TLS:      certbot --nginx -d gallery.example.com   (replaces the self-signed snippet below)
 #
-# Replace gallery.example.com everywhere.
+# Replace gallery.example.com and APP_SERVER_IP everywhere.
+#
+# NOTE: This config assumes nginx runs on a SEPARATE machine from the Node app.
+# nginx terminates TLS; all traffic is proxied over plain HTTP on the LAN.
+# The Node app must bind on 0.0.0.0 (or its LAN IP), not just 127.0.0.1.
+# Make sure port 4000 is reachable from the nginx host (firewall/ufw).
 
 # --- Rate limit zones (must live in http{} context; put in /etc/nginx/conf.d/photobooth-limits.conf) ---
 # limit_req_zone $binary_remote_addr zone=gallery_api:10m rate=10r/s;
 # limit_req_zone $binary_remote_addr zone=gallery_upload:10m rate=2r/s;
 # limit_conn_zone $binary_remote_addr zone=gallery_conn:10m;
+
+# --- Upstream (change APP_SERVER_IP to the LAN IP of the photobooth-server container) ---
+upstream photobooth_app {
+    server APP_SERVER_IP:4000;
+    keepalive 16;
+}
 
 # --- HTTP -> HTTPS redirect ---
 server {
@@ -49,44 +60,34 @@ server {
     # Connection cap to mitigate zip-download abuse.
     limit_conn gallery_conn 10;
 
-    # --- Static SPA: served directly by nginx, bypassing Node ---
-    root /opt/photobooth-server/dist/client;
-    index index.html;
+    # Common proxy headers (applied in every proxied location below).
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Connection "";
 
-    # Long-cache hashed Vite assets.
-    location /assets/ {
-        try_files $uri =404;
-        access_log off;
-        expires 1y;
-        add_header Cache-Control "public, immutable";
-    }
+    # Stricter rate limit on the authenticated upload + share-creation endpoints.
+    # Legitimate traffic comes from one photobooth at a time, so this is plenty.
+    location = /api/shares           { limit_req zone=gallery_upload burst=5  nodelay; proxy_pass http://photobooth_app; }
+    location ~ ^/api/shares/[^/]+/photos$    { limit_req zone=gallery_upload burst=10 nodelay; proxy_pass http://photobooth_app; }
+    location ~ ^/api/shares/[^/]+/metadata$  { limit_req zone=gallery_upload burst=5  nodelay; proxy_pass http://photobooth_app; }
 
-    # --- API: proxied to Node on loopback ---
+    # --- All other requests (API + SPA static assets) proxied to Node ---
+    # Node serves dist/client in production, so nginx does not need local access
+    # to the built files.
     location /api/ {
         limit_req zone=gallery_api burst=20 nodelay;
-
-        proxy_pass http://127.0.0.1:4000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-
+        proxy_pass http://photobooth_app;
         # Allow long-running zip downloads.
         proxy_read_timeout 300s;
         proxy_send_timeout 300s;
         proxy_buffering off;
     }
 
-    # Stricter rate limit on the authenticated upload + share-creation endpoints.
-    # Legitimate traffic comes from one photobooth at a time, so this is plenty.
-    location = /api/shares           { limit_req zone=gallery_upload burst=5 nodelay; proxy_pass http://127.0.0.1:4000; include /etc/nginx/proxy_params; }
-    location ~ ^/api/shares/[^/]+/photos$    { limit_req zone=gallery_upload burst=10 nodelay; proxy_pass http://127.0.0.1:4000; include /etc/nginx/proxy_params; }
-    location ~ ^/api/shares/[^/]+/metadata$  { limit_req zone=gallery_upload burst=5  nodelay; proxy_pass http://127.0.0.1:4000; include /etc/nginx/proxy_params; }
-
-    # --- SPA fallback for client-side routing ---
     location / {
-        try_files $uri $uri/ /index.html;
+        proxy_pass http://photobooth_app;
     }
 
     # Hide common probes.

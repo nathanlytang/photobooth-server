@@ -10,8 +10,8 @@ const config = loadConfig();
 
 const app = express();
 
-// Behind nginx on loopback — trust the proxy so req.ip reflects X-Forwarded-For.
-app.set('trust proxy', 'loopback');
+// Behind nginx on a separate LAN host — trust one hop so req.ip reflects X-Forwarded-For.
+app.set('trust proxy', 1);
 app.disable('x-powered-by');
 
 app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
@@ -42,9 +42,9 @@ const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
 };
 app.use(errorHandler);
 
-// Bind to loopback only — nginx terminates TLS and proxies in.
-app.listen(config.port, '127.0.0.1', () => {
-  console.log(`[server] Gallery server running at http://127.0.0.1:${config.port}`);
+// Bind on all interfaces — nginx on a separate host terminates TLS and proxies in.
+app.listen(config.port, '0.0.0.0', () => {
+  console.log(`[server] Gallery server running at http://0.0.0.0:${config.port}`);
   console.log(`[server] Base URL: ${config.baseUrl}`);
 });
 
