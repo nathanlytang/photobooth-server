@@ -39,26 +39,12 @@ TimeoutStopSec=20
 
 # --- Sandboxing ---
 NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-ProtectHome=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectKernelLogs=yes
-ProtectControlGroups=yes
-ProtectClock=yes
-ProtectHostname=yes
 RestrictSUIDSGID=yes
 RestrictRealtime=yes
-RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=no  # sharp/libvips needs JIT-ish mmaps; leave permissive
 SystemCallArchitectures=native
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-
-# Only the uploads directory needs to be writable.
-# Adjust to match your config.json `uploadsDir`.
-ReadWritePaths=/var/lib/photobooth-server/uploads
 
 # Resource limits
 LimitNOFILE=8192
